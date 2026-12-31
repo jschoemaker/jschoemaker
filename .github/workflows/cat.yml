@@ -1,0 +1,39 @@
+name: Feed the cat
+on:
+  issues:
+    types: [opened]
+  schedule:
+    - cron: '17 */6 * * *' # it gets hungry
+  workflow_dispatch:
+permissions:
+  contents: write
+  issues: write
+concurrency:
+  group: cat # one meal at a time; each run feeds every open request
+jobs:
+  cat:
+    if: github.event_name != 'issues' || startsWith(github.event.issue.title, 'feed:')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Eat
+        run: |
+          gh issue list --state open --limit 200 --json number,title,author > issues.json
+          npm install --no-save --no-package-lock bpe-lite@0.5.2
+          node cat.mjs issues.json
+      - name: Save the cat
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md state.json assets
+          git diff --cached --quiet || { git commit -m "The cat was here"; git pull --rebase; git push; }
+      - name: Answer
+        run: |
+          jq -c '.[]' replies.json | while read -r r; do
+            n=$(jq -r .number <<<"$r")
+            jq -r .body <<<"$r" | gh issue close "$n" --comment "$(cat)" || true
+          done
